@@ -1,30 +1,20 @@
-import babel from '@rollup/plugin-babel';
+import { dts } from 'rollup-plugin-dts';
+import del from 'rollup-plugin-delete';
+import typescript from '@rollup/plugin-typescript';
+
 import replace from '@rollup/plugin-replace';
+
 import pkg from './package.json' with { type: 'json' };
 
-const cjs = {
-  exports: 'named',
-  format: 'cjs',
-  interop: 'compat',
-};
+const input = './src/index.ts';
 
-const esm = {
-  format: 'es',
-};
-
-const getCJS = (override) => Object.assign({}, cjs, override);
-const getESM = (override) => Object.assign({}, esm, override);
-
-const babelConfig = () => ({
-  babelrc: true,
-  exclude: 'node_modules/**',
-  babelHelpers: 'runtime',
-});
-
-const external = [/@babel\/runtime/, ...Object.keys(pkg.dependencies)];
+const external = [
+  ...Object.keys(pkg.dependencies),
+  /^@react-pdf\/pdfkit\/standard-fonts\//,
+];
 
 const getPlugins = ({ browser }) => [
-  babel(babelConfig()),
+  typescript(),
   replace({
     preventAssignment: true,
     values: {
@@ -34,20 +24,28 @@ const getPlugins = ({ browser }) => [
 ];
 
 const serverConfig = {
-  input: './src/index.js',
-  output: [getESM({ file: 'lib/index.js' }), getCJS({ file: 'lib/index.cjs' })],
+  input,
+  output: { format: 'es', file: 'lib/index.js' },
   external,
   plugins: getPlugins({ browser: false }),
+  // pdfkit's node build registers the standard fonts itself, so drop the
+  // side-effect-only imports rollup would otherwise keep for externals
+  treeshake: {
+    moduleSideEffects: (id) => !id.startsWith('@react-pdf/pdfkit/standard-fonts/'),
+  },
 };
 
 const browserConfig = {
-  input: './src/index.js',
-  output: [
-    getESM({ file: 'lib/index.browser.js' }),
-    getCJS({ file: 'lib/index.browser.cjs' }),
-  ],
+  input,
+  output: { format: 'es', file: 'lib/index.browser.js' },
   external,
   plugins: getPlugins({ browser: true }),
 };
 
-export default [serverConfig, browserConfig];
+const dtsConfig = {
+  input: './lib/types/index.d.ts',
+  output: [{ file: 'lib/index.d.ts', format: 'es' }],
+  plugins: [dts(), del({ targets: 'lib/types', hook: 'buildEnd' })],
+};
+
+export default [serverConfig, browserConfig, dtsConfig];

@@ -1,16 +1,23 @@
+/* eslint-disable max-classes-per-file */
+
 import * as React from 'react';
 import {
   Style,
+  StyleProp,
   PageSize,
   FontStore,
   PDFVersion,
+  PDFConformance,
   Orientation,
   SourceObject,
+  SrcSet,
+  Sizes,
   HyphenationCallback,
   SVGPresentationAttributes,
   Bookmark,
   PageLayout,
   PageMode,
+  HitSlop,
 } from '@react-pdf/types';
 
 declare class ReactPDF {
@@ -27,8 +34,18 @@ declare namespace ReactPDF {
     blob?: Blob;
   }
 
+  interface Permissions {
+    printing?: 'lowResolution' | 'highResolution';
+    modifying?: boolean;
+    copying?: boolean;
+    annotating?: boolean;
+    fillingForms?: boolean;
+    contentAccessibility?: boolean;
+    documentAssembly?: boolean;
+  }
+
   interface DocumentProps {
-    style?: Style | Style[];
+    style?: StyleProp;
     title?: string;
     author?: string;
     subject?: string;
@@ -39,8 +56,12 @@ declare namespace ReactPDF {
     creationDate?: Date;
     modificationDate?: Date;
     pdfVersion?: PDFVersion;
+    conformance?: PDFConformance;
     pageMode?: PageMode;
     pageLayout?: PageLayout;
+    ownerPassword?: string;
+    userPassword?: string;
+    permissions?: Permissions;
     onRender?: (props: OnRenderProps) => any;
   }
 
@@ -50,13 +71,13 @@ declare namespace ReactPDF {
    * used as children of another react-pdf component. In addition, it should
    * only have childs of type <Page />.
    */
-  class Document extends React.Component<
+  export class Document extends React.Component<
     React.PropsWithChildren<DocumentProps>
   > {}
 
   interface NodeProps {
     id?: string;
-    style?: Style | Style[];
+    style?: StyleProp;
     /**
      * Render component in all wrapped pages.
      * @see https://react-pdf.org/advanced#fixed-components
@@ -75,12 +96,34 @@ declare namespace ReactPDF {
     minPresenceAhead?: number;
   }
 
+  interface PageLayoutProps {
+    children: React.ReactNode;
+    pageNumber?: number;
+    totalPages?: number;
+    subPageNumber?: number;
+    subPageTotalPages?: number;
+  }
+
   interface PageProps extends NodeProps {
     /**
      * Enable page wrapping for this page.
      * @see https://react-pdf.org/components#page-wrapping
      */
     wrap?: boolean;
+    /**
+     * A template component rendered around every page this Page produces.
+     * Where it renders `children` is where page content flows; everything
+     * else repeats as page chrome with its space reserved. Like render
+     * props, layout components may not use hooks. Implies
+     * `experimentalPagination`.
+     */
+    layout?: (props: PageLayoutProps) => React.ReactNode;
+    /**
+     * Opt the document into the new pagination engine: content is measured
+     * once and packed into pages, dramatically faster on long documents.
+     * Any page opting in switches the whole document. Implied by `layout`.
+     */
+    experimentalPagination?: boolean;
     /**
      * Enables debug mode on page bounding box.
      * @see https://react-pdf.org/advanced#debugging
@@ -98,7 +141,9 @@ declare namespace ReactPDF {
    * you want, but ensure not rendering a page inside any component besides
    * Document.
    */
-  class Page extends React.Component<React.PropsWithChildren<PageProps>> {}
+  export class Page extends React.Component<
+    React.PropsWithChildren<PageProps>
+  > {}
 
   interface ViewProps extends NodeProps {
     id?: string;
@@ -122,7 +167,9 @@ declare namespace ReactPDF {
    * The most fundamental component for building a UI and is designed to be
    * nested inside other views and can have 0 to many children.
    */
-  class View extends React.Component<React.PropsWithChildren<ViewProps>> {}
+  export class View extends React.Component<
+    React.PropsWithChildren<ViewProps>
+  > {}
 
   interface BaseImageProps extends NodeProps {
     /**
@@ -131,6 +178,20 @@ declare namespace ReactPDF {
      */
     debug?: boolean;
     cache?: boolean;
+    /**
+     * A comma-separated list of image sources with width descriptors.
+     * Works like the HTML img srcSet attribute.
+     * @example "small.jpg 300w, medium.jpg 600w, large.jpg 900w"
+     */
+    srcSet?: SrcSet;
+    /**
+     * The intended display width of the image, used to select the best source
+     * from srcSet. Accepts a number (in points) or a string.
+     * Works like the HTML img sizes attribute.
+     * @example 300
+     * @example "300"
+     */
+    sizes?: Sizes;
   }
 
   interface ImageWithSrcProp extends BaseImageProps {
@@ -147,7 +208,53 @@ declare namespace ReactPDF {
    * A React component for displaying network or local (Node only) JPG or
    * PNG images, as well as base64 encoded image strings.
    */
-  class Image extends React.Component<ImageProps> {}
+  export class Image extends React.Component<ImageProps> {}
+
+  interface BaseImageBackgroundProps extends NodeProps {
+    /**
+     * Enables debug mode on page bounding box.
+     * @see https://react-pdf.org/advanced#debugging
+     */
+    debug?: boolean;
+    cache?: boolean;
+    /**
+     * A comma-separated list of image sources with width descriptors.
+     * Works like the HTML img srcSet attribute.
+     * @example "small.jpg 300w, medium.jpg 600w, large.jpg 900w"
+     */
+    srcSet?: SrcSet;
+    /**
+     * The intended display width of the image, used to select the best source
+     * from srcSet. Accepts a number (in points) or a string.
+     * @example 300
+     */
+    sizes?: Sizes;
+    /**
+     * Style applied to the background image.
+     */
+    imageStyle?: Style;
+  }
+
+  interface ImageBackgroundWithSrcProp extends BaseImageBackgroundProps {
+    src: SourceObject;
+  }
+
+  interface ImageBackgroundWithSourceProp extends BaseImageBackgroundProps {
+    source: SourceObject;
+  }
+
+  type ImageBackgroundProps =
+    | ImageBackgroundWithSrcProp
+    | ImageBackgroundWithSourceProp;
+
+  /**
+   * A React component for displaying an image behind child content.
+   * Compatible with React Native's ImageBackground component.
+   * @see https://reactnative.dev/docs/imagebackground
+   */
+  export class ImageBackground extends React.Component<
+    React.PropsWithChildren<ImageBackgroundProps>
+  > {}
 
   interface TextProps extends NodeProps {
     id?: string;
@@ -172,6 +279,12 @@ declare namespace ReactPDF {
      * @see https://react-pdf.org/fonts#registerhyphenationcallback
      */
     hyphenationCallback?: HyphenationCallback;
+    /**
+     * Override the default hyphenation penalty
+     * Defaults to 100 for justified text and 600 otherwise.
+     * @see https://react-pdf.org/fonts#hyphenationpenalty
+     */
+    hyphenationPenalty?: number;
     /**
      * Specifies the minimum number of lines in a text element that must be shown at the bottom of a page or its container.
      * @see https://react-pdf.org/advanced#orphan-&-widow-protection
@@ -199,7 +312,7 @@ declare namespace ReactPDF {
    * A React component for displaying text. Text supports nesting of other
    * Text or Link components to create inline styling.
    */
-  class Text extends React.Component<
+  export class Text extends React.Component<
     React.PropsWithChildren<TextProps> | SVGTextProps
   > {}
 
@@ -216,19 +329,125 @@ declare namespace ReactPDF {
     debug?: boolean;
     href?: string;
     src?: string;
+    /**
+     * Extends the clickable area of the link beyond its visible bounds.
+     * Accepts a number (applied to all sides) or an object with top, bottom, left, right.
+     * @see https://reactnative.dev/docs/view#hitslop
+     */
+    hitSlop?: HitSlop;
   }
 
   /**
    * A React component for displaying a hyperlink. Link’s can be nested
    * inside a Text component, or being inside any other valid primitive.
    */
-  class Link extends React.Component<React.PropsWithChildren<LinkProps>> {}
+  export class Link extends React.Component<
+    React.PropsWithChildren<LinkProps>
+  > {}
+
+  interface FormCommonProps extends NodeProps {
+    name?: string;
+    required?: boolean;
+    noExport?: boolean;
+    readOnly?: boolean;
+    value?: number | string;
+    defaultValue?: number | string;
+  }
+
+  interface FieldSetProps extends NodeProps {
+    name: string;
+  }
+
+  export class FieldSet extends React.Component<
+    React.PropsWithChildren<FieldSetProps>
+  > {}
+
+  // see http://pdfkit.org/docs/forms.html#text_field_formatting
+  interface TextInputFormatting {
+    type:
+      | 'date'
+      | 'time'
+      | 'percent'
+      | 'number'
+      | 'zip'
+      | 'zipPlus4'
+      | 'phone'
+      | 'ssn';
+    param?: string;
+    nDec?: number;
+    sepComma?: boolean;
+    negStyle?: 'MinusBlack' | 'Red' | 'ParensBlack' | 'ParensRed';
+    currency?: string;
+    currencyPrepend?: boolean;
+  }
+
+  // see http://pdfkit.org/docs/forms.html#text_field_formatting
+  interface TextInputProps extends FormCommonProps {
+    align?: 'left' | 'center' | 'right';
+    multiline?: boolean;
+    /**
+     * The text will be masked (e.g. with asterisks).
+     */
+    password?: boolean;
+    /**
+     * If set, text entered in the field is not spell-checked
+     */
+    noSpell?: boolean;
+    format?: TextInputFormatting;
+    /**
+     * Sets the fontSize (default or 0 means auto sizing)
+     */
+    fontSize?: number;
+    /**
+     * Sets the maximum length (characters) of the text in the field
+     */
+    maxLength?: number;
+  }
+
+  export class TextInput extends React.Component<TextInputProps> {}
+
+  interface CheckboxProps extends FormCommonProps {
+    backgroundColor?: string;
+    borderColor?: string;
+    checked?: boolean;
+    onState?: string;
+    offState?: string;
+    xMark?: boolean;
+  }
+
+  export class Checkbox extends React.Component<CheckboxProps> {}
+
+  interface SelectAndListPropsBase extends FormCommonProps {
+    sort?: boolean;
+    edit?: boolean;
+    multiSelect?: boolean;
+    noSpell?: boolean;
+    select?: string[];
+  }
+
+  type SelectAndListPropsWithEdit = SelectAndListPropsBase & {
+    edit: true | false;
+    noSpell: boolean;
+  };
+
+  type SelectAndListPropsWithNoSpell = SelectAndListPropsBase & {
+    edit: boolean;
+    noSpell: true | false;
+  };
+
+  type SelectAndListProps =
+    | SelectAndListPropsWithEdit
+    | SelectAndListPropsWithNoSpell;
+
+  export class Select extends React.Component<SelectAndListProps> {}
+
+  export class List extends React.Component<SelectAndListProps> {}
 
   interface NoteProps extends NodeProps {
     children: string;
   }
 
-  class Note extends React.Component<NoteProps> {}
+  export class Note extends React.Component<NoteProps> {}
 
   interface CanvasProps extends NodeProps {
     /**
@@ -243,7 +462,7 @@ declare namespace ReactPDF {
     ) => null;
   }
 
-  class Canvas extends React.Component<CanvasProps> {}
+  export class Canvas extends React.Component<CanvasProps> {}
 
   interface SVGProps extends NodeProps, SVGPresentationAttributes {
     /**
@@ -260,7 +479,7 @@ declare namespace ReactPDF {
   /**
    * The <SVG /> element is a container that defines a new coordinate system and viewport. It is used as the outermost element of SVG documents.
    */
-  class Svg extends React.Component<React.PropsWithChildren<SVGProps>> {}
+  export class Svg extends React.Component<React.PropsWithChildren<SVGProps>> {}
 
   interface LineProps extends SVGPresentationAttributes {
     style?: SVGPresentationAttributes;
@@ -273,7 +492,9 @@ declare namespace ReactPDF {
   /**
    * The <Line /> element is used to create a line.
    */
-  class Line extends React.Component<React.PropsWithChildren<LineProps>> {}
+  export class Line extends React.Component<
+    React.PropsWithChildren<LineProps>
+  > {}
 
   interface PolylineProps extends SVGPresentationAttributes {
     style?: SVGPresentationAttributes;
@@ -283,7 +504,7 @@ declare namespace ReactPDF {
   /**
    * The <Polyline /> element is used to create any shape that consists of only straight lines (that is connected at several points).
    */
-  class Polyline extends React.Component<
+  export class Polyline extends React.Component<
     React.PropsWithChildren<PolylineProps>
   > {}
 
@@ -296,7 +517,7 @@ declare namespace ReactPDF {
    * The <Polygon /> element is used to create a graphic that contains at least three sides.
    * Polygons are made of straight lines, and the shape is "closed" (all the lines connect up).
    */
-  class Polygon extends React.Component<
+  export class Polygon extends React.Component<
     React.PropsWithChildren<PolygonProps>
   > {}
 
@@ -308,7 +529,9 @@ declare namespace ReactPDF {
   /**
    * The <Path /> element is the most powerful element in the SVG library of basic shapes. It can be used to create lines, curves, arcs, and more.
    */
-  class Path extends React.Component<React.PropsWithChildren<PathProps>> {}
+  export class Path extends React.Component<
+    React.PropsWithChildren<PathProps>
+  > {}
 
   interface RectProps extends SVGPresentationAttributes {
     style?: SVGPresentationAttributes;
@@ -323,7 +546,9 @@ declare namespace ReactPDF {
   /**
    * The <Rect /> element is used to create a rectangle and variations of a rectangle shape.
    */
-  class Rect extends React.Component<React.PropsWithChildren<RectProps>> {}
+  export class Rect extends React.Component<
+    React.PropsWithChildren<RectProps>
+  > {}
 
   interface CircleProps extends SVGPresentationAttributes {
     style?: SVGPresentationAttributes;
@@ -335,7 +560,9 @@ declare namespace ReactPDF {
   /**
    * The <Circle /> element is used to create a circle.
    */
-  class Circle extends React.Component<React.PropsWithChildren<CircleProps>> {}
+  export class Circle extends React.Component<
+    React.PropsWithChildren<CircleProps>
+  > {}
 
   interface EllipseProps extends SVGPresentationAttributes {
     style?: SVGPresentationAttributes;
@@ -349,7 +576,7 @@ declare namespace ReactPDF {
    * The <Ellipse /> element is used to create an ellipse.
    * An ellipse is closely related to a circle. The difference is that an ellipse has an x and a y radius that differs from each other, while a circle has equal x and y radius.
    */
-  class Ellipse extends React.Component<
+  export class Ellipse extends React.Component<
     React.PropsWithChildren<EllipseProps>
   > {}
 
@@ -362,7 +589,9 @@ declare namespace ReactPDF {
    * The <Tspan /> element defines a subtext within a <Text /> element or another <Tspan /> element.
    * It allows for adjustment of the style and/or position of that subtext as needed.
    */
-  class Tspan extends React.Component<React.PropsWithChildren<TspanProps>> {}
+  export class Tspan extends React.Component<
+    React.PropsWithChildren<TspanProps>
+  > {}
 
   interface GProps extends SVGPresentationAttributes {
     style?: Style;
@@ -372,7 +601,7 @@ declare namespace ReactPDF {
    * The <G /> SVG element is a container used to group other SVG elements.
    * Transformations applied to the <G /> element are performed on its child elements, and its attributes are inherited by its children.
    */
-  class G extends React.Component<React.PropsWithChildren<GProps>> {}
+  export class G extends React.Component<React.PropsWithChildren<GProps>> {}
 
   interface StopProps {
     offset: string | number;
@@ -383,14 +612,19 @@ declare namespace ReactPDF {
   /**
    * The SVG <Stop /> element defines a color and its position to use on a gradient. This element is always a child of a <LinearGradient /> or <RadialGradient /> element
    */
-  class Stop extends React.Component<React.PropsWithChildren<StopProps>> {}
+  export class Stop extends React.Component<
+    React.PropsWithChildren<StopProps>
+  > {}
 
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface DefsProps {}
 
   /**
    * The <Defs /> element is used to store graphical objects that will be used at a later time. Objects created inside a <Defs /> element are not rendered directly. To display them you have to reference them
    */
-  class Defs extends React.Component<React.PropsWithChildren<DefsProps>> {}
+  export class Defs extends React.Component<
+    React.PropsWithChildren<DefsProps>
+  > {}
 
   interface ClipPathProps {
     id?: string;
@@ -400,8 +634,27 @@ declare namespace ReactPDF {
    * The <ClipPath /> SVG element defines a clipping path, to be used by the clipPath property.
    * A clipping path restricts the region to which paint can be applied. Conceptually, parts of the drawing that lie outside of the region bounded by the clipping path are not drawn.
    */
-  class ClipPath extends React.Component<
+  export class ClipPath extends React.Component<
     React.PropsWithChildren<ClipPathProps>
+  > {}
+
+  interface MarkerProps {
+    id: string;
+    viewBox?: string;
+    refX?: string | number;
+    refY?: string | number;
+    markerWidth?: string | number;
+    markerHeight?: string | number;
+    orient?: 'auto' | 'auto-start-reverse' | number;
+    markerUnits?: 'strokeWidth' | 'userSpaceOnUse';
+  }
+
+  /**
+   * The <Marker /> SVG element defines a graphic used for drawing arrows or polymarkers on a given <Path />, <Line />, <Polyline />, or <Polygon /> element.
+   * Markers can be attached to shapes using the markerStart, markerMid, and markerEnd properties.
+   */
+  export class Marker extends React.Component<
+    React.PropsWithChildren<MarkerProps>
   > {}
 
   interface LinearGradientProps {
@@ -410,12 +663,15 @@ declare namespace ReactPDF {
     x2?: string | number;
     y1?: string | number;
     y2?: string | number;
+    xlinkHref?: string;
+    gradientTransform?: string;
+    gradientUnits?: 'userSpaceOnUse' | 'objectBoundingBox';
   }
 
   /**
    * The <LinearGradient /> element lets authors define linear gradients that can be applied to fill or stroke of graphical elements.
    */
-  class LinearGradient extends React.Component<
+  export class LinearGradient extends React.Component<
     React.PropsWithChildren<LinearGradientProps>
   > {}
 
@@ -423,15 +679,18 @@ declare namespace ReactPDF {
     id: string;
     cx?: string | number;
     cy?: string | number;
-    fr?: string | number;
+    r?: string | number;
     fx?: string | number;
     fy?: string | number;
+    xlinkHref?: string;
+    gradientTransform?: string;
+    gradientUnits?: 'userSpaceOnUse' | 'objectBoundingBox';
   }
 
   /**
    * The <RadialGradient /> element lets authors define radial gradients that can be applied to fill or stroke of graphical elements.
    */
-  class RadialGradient extends React.Component<
+  export class RadialGradient extends React.Component<
     React.PropsWithChildren<RadialGradientProps>
   > {}
 
@@ -452,12 +711,12 @@ declare namespace ReactPDF {
    * @see https://react-pdf.org/advanced#on-the-fly-rendering
    * @platform web
    */
-  class BlobProvider extends React.Component<BlobProviderProps> {}
+  export class BlobProvider extends React.Component<BlobProviderProps> {}
 
   interface PDFViewerProps {
     width?: number | string;
     height?: number | string;
-    style?: Style | Style[];
+    style?: StyleProp;
     className?: string;
     children?: React.ReactElement<DocumentProps>;
     innerRef?: React.Ref<HTMLIFrameElement>;
@@ -468,20 +727,23 @@ declare namespace ReactPDF {
    * Iframe PDF viewer for client-side generated documents.
    * @platform web
    */
-  class PDFViewer extends React.Component<PDFViewerProps> {}
+  export class PDFViewer extends React.Component<PDFViewerProps> {}
 
   interface PDFDownloadLinkProps
-    extends Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+    extends Omit<
+      React.AnchorHTMLAttributes<HTMLAnchorElement>,
+      'href' | 'children'
+    > {
     /** PDF filename. Alias for anchor tag `download` attribute. */
     fileName?: string;
     document: React.ReactElement<DocumentProps>;
-    children?:
-      | React.ReactNode
-      | ((params: BlobProviderParams) => React.ReactNode);
-    onClick?(
-      event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
-      instance: UsePDFInstance,
-    ): void;
+    children?: React.ReactNode | React.FC<BlobProviderParams>;
+    onClick?: React.AnchorHTMLAttributes<HTMLAnchorElement>['onClick'] &
+      ((
+        event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
+        instance: UsePDFInstance,
+      ) => void);
+    ref?: React.Ref<HTMLAnchorElement> | undefined;
   }
 
   /**
@@ -489,7 +751,7 @@ declare namespace ReactPDF {
    * @see https://react-pdf.org/advanced#on-the-fly-rendering
    * @platform web
    */
-  class PDFDownloadLink extends React.Component<PDFDownloadLinkProps> {}
+  export class PDFDownloadLink extends React.Component<PDFDownloadLinkProps> {}
 
   interface UsePDFInstance {
     loading: boolean;
@@ -502,24 +764,24 @@ declare namespace ReactPDF {
    * React hook for creating and updating a PDF document instance
    * @platform web
    */
-  function usePDF(options?: {
+  export function usePDF(options?: {
     document?: React.ReactElement<DocumentProps>;
   }): [
     UsePDFInstance,
     (newDocument: React.ReactElement<DocumentProps>) => void,
   ];
 
-  const Font: FontStore;
+  export const Font: FontStore;
 
-  const StyleSheet: {
+  export const StyleSheet: {
     create: <T extends Styles>(styles: T) => T;
   };
 
-  const version: any;
+  export const version: any;
 
-  const PDFRenderer: any;
+  export const PDFRenderer: any;
 
-  const pdf: (initialValue?: React.ReactElement<DocumentProps>) => {
+  export const pdf: (initialValue?: React.ReactElement<DocumentProps>) => {
     container: any;
     isDirty: () => boolean;
     toString: () => string;
@@ -533,111 +795,30 @@ declare namespace ReactPDF {
     removeListener: (event: 'change', callback: () => void) => void;
   };
 
-  const renderToStream: (
+  export const renderToStream: (
     document: React.ReactElement<DocumentProps>,
   ) => Promise<NodeJS.ReadableStream>;
 
   /**
    * @deprecated use the `renderToBuffer` method
    */
-  const renderToString: (
+  export const renderToString: (
     document: React.ReactElement<DocumentProps>,
   ) => Promise<string>;
 
-  const renderToFile: (
+  export const renderToFile: (
     document: React.ReactElement<DocumentProps>,
     filePath: string,
-    callback?: (output: NodeJS.ReadableStream, filePath: string) => any,
+    callback?: (output: NodeJS.ReadableStream, _filePath: string) => any,
   ) => Promise<NodeJS.ReadableStream>;
 
   const render: typeof renderToFile;
+
+  /**
+   * Render document into a nodejs buffer
+   * @platform node
+   */
+  export const renderToBuffer: (
+    document: React.ReactElement<ReactPDF.DocumentProps>,
+  ) => Promise<Buffer>;
 }
-
-declare const pdf: typeof ReactPDF.pdf;
-declare const Document: typeof ReactPDF.Document;
-declare const Page: typeof ReactPDF.Page;
-declare const View: typeof ReactPDF.View;
-declare const Image: typeof ReactPDF.Image;
-declare const Text: typeof ReactPDF.Text;
-declare const Canvas: typeof ReactPDF.Canvas;
-declare const Link: typeof ReactPDF.Link;
-declare const Note: typeof ReactPDF.Note;
-declare const Svg: typeof ReactPDF.Svg;
-declare const Line: typeof ReactPDF.Line;
-declare const Polyline: typeof ReactPDF.Polyline;
-declare const Polygon: typeof ReactPDF.Polygon;
-declare const Path: typeof ReactPDF.Path;
-declare const Rect: typeof ReactPDF.Rect;
-declare const Circle: typeof ReactPDF.Circle;
-declare const Ellipse: typeof ReactPDF.Ellipse;
-declare const Tspan: typeof ReactPDF.Tspan;
-declare const G: typeof ReactPDF.G;
-declare const Stop: typeof ReactPDF.Stop;
-declare const Defs: typeof ReactPDF.Defs;
-declare const ClipPath: typeof ReactPDF.ClipPath;
-declare const LinearGradient: typeof ReactPDF.LinearGradient;
-declare const RadialGradient: typeof ReactPDF.RadialGradient;
-declare const Font: typeof ReactPDF.Font;
-declare const StyleSheet: typeof ReactPDF.StyleSheet;
-declare const PDFRenderer: typeof ReactPDF.PDFRenderer;
-declare const version: typeof ReactPDF.version;
-declare const renderToFile: typeof ReactPDF.renderToFile;
-declare const renderToStream: typeof ReactPDF.renderToStream;
-declare const usePDF: typeof ReactPDF.usePDF;
-declare const PDFViewer: typeof ReactPDF.PDFViewer;
-declare const BlobProvider: typeof ReactPDF.BlobProvider;
-declare const PDFDownloadLink: typeof ReactPDF.PDFDownloadLink;
-
-export default ReactPDF;
-
-/**
- * Render document into a nodejs buffer
- * @platform node
- */
-export const renderToBuffer: (
-  document: React.ReactElement<ReactPDF.DocumentProps>,
-) => Promise<Buffer>;
-
-/**
- * Render document into a string
- * @platform node
- * @deprecated use the `renderToBuffer` method
- */
-export const renderToString: typeof ReactPDF.renderToString;
-
-export {
-  pdf,
-  Document,
-  Page,
-  View,
-  Image,
-  Text,
-  Canvas,
-  Link,
-  Note,
-  Svg,
-  Line,
-  Polyline,
-  Polygon,
-  Path,
-  Rect,
-  Circle,
-  Ellipse,
-  Tspan,
-  G,
-  Stop,
-  Defs,
-  ClipPath,
-  LinearGradient,
-  RadialGradient,
-  Font,
-  StyleSheet,
-  PDFRenderer,
-  version,
-  renderToFile,
-  renderToStream,
-  usePDF,
-  PDFViewer,
-  BlobProvider,
-  PDFDownloadLink,
-};

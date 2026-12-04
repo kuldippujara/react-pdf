@@ -1,15 +1,12 @@
 import fs from 'fs';
-// This file is ran directly with Node - needs to have .js extension
-// eslint-disable-next-line import/extensions
-import * as CryptoJS from 'crypto-js/core.js';
-// This file is ran directly with Node - needs to have .js extension
-// eslint-disable-next-line import/extensions
-import MD5 from 'crypto-js/md5.js';
+import { md5Hex } from '../crypto/md5';
+import { escapeName } from '../object.js';
+import { fromBase64 } from '../binary';
 
 export default {
   /**
    * Embed contents of `src` in PDF
-   * @param {Buffer | ArrayBuffer | string} src input Buffer, ArrayBuffer, base64 encoded string or path to file
+   * @param {Buffer | Uint8Array | ArrayBuffer | string} src input Buffer, Uint8Array, ArrayBuffer, base64 encoded string or path to file
    * @param {object} options
    *  * options.name: filename to be shown in PDF, will use `src` if none set
    *  * options.type: filetype to be shown in PDF
@@ -17,32 +14,34 @@ export default {
    *  * options.hidden: if true, do not add attachment to EmbeddedFiles dictionary. Useful for file attachment annotations
    *  * options.creationDate: override creation date
    *  * options.modifiedDate: override modified date
+   *  * options.relationship: Relationship between the PDF document and its attached file. Can be 'Alternative', 'Data', 'Source', 'Supplement' or 'Unspecified'.
    * @returns filespec reference
    */
   file(src, options = {}) {
     options.name = options.name || src;
+    options.relationship = options.relationship || 'Unspecified';
 
     const refBody = {
       Type: 'EmbeddedFile',
-      Params: {}
+      Params: {},
     };
     let data;
 
     if (!src) {
       throw new Error('No src specified');
     }
-    if (Buffer.isBuffer(src)) {
+    if (src instanceof Uint8Array) {
       data = src;
     } else if (src instanceof ArrayBuffer) {
-      data = Buffer.from(new Uint8Array(src));
+      data = new Uint8Array(src);
     } else {
-      let match;
-      if ((match = /^data:(.*);base64,(.*)$/.exec(src))) {
+      const match = /^data:(.*?);base64,(.*)$/.exec(src);
+      if (match) {
         if (match[1]) {
-          refBody.Subtype = match[1].replace('/', '#2F');
+          refBody.Subtype = escapeName(match[1]);
         }
-        data = Buffer.from(match[2], 'base64');
-      } else if (!BROWSER) {
+        data = fromBase64(match[2]);
+      } else {
         data = fs.readFileSync(src);
         if (!data) {
           throw new Error(`Could not read contents of file at filepath ${src}`);
@@ -52,8 +51,6 @@ export default {
         const { birthtime, ctime } = fs.statSync(src);
         refBody.Params.CreationDate = birthtime;
         refBody.Params.ModDate = ctime;
-      } else {
-        throw new Error(`Could not find file ${src}`);
       }
     }
 
@@ -66,11 +63,11 @@ export default {
     }
     // add optional subtype
     if (options.type) {
-      refBody.Subtype = options.type.replace('/', '#2F');
+      refBody.Subtype = escapeName(options.type);
     }
 
     // add checksum and size information
-    const checksum = MD5(CryptoJS.lib.WordArray.create(new Uint8Array(data)));
+    const checksum = md5Hex(new Uint8Array(data));
     refBody.Params.CheckSum = new String(checksum);
     refBody.Params.Size = data.byteLength;
 
@@ -90,9 +87,10 @@ export default {
     // add filespec for embedded file
     const fileSpecBody = {
       Type: 'Filespec',
+      AFRelationship: options.relationship,
       F: new String(options.name),
       EF: { F: ref },
-      UF: new String(options.name)
+      UF: new String(options.name),
     };
     if (options.description) {
       fileSpecBody.Desc = new String(options.description);
@@ -104,8 +102,15 @@ export default {
       this.addNamedEmbeddedFile(options.name, filespec);
     }
 
+    // Add file to the catalogue to be PDF/A3 compliant
+    if (this._root.data.AF) {
+      this._root.data.AF.push(filespec);
+    } else {
+      this._root.data.AF = [filespec];
+    }
+
     return filespec;
-  }
+  },
 };
 
 /** check two embedded file metadata objects for equality */
@@ -114,7 +119,8 @@ function isEqual(a, b) {
     a.Subtype === b.Subtype &&
     a.Params.CheckSum.toString() === b.Params.CheckSum.toString() &&
     a.Params.Size === b.Params.Size &&
-    a.Params.CreationDate === b.Params.CreationDate &&
-    a.Params.ModDate === b.Params.ModDate
+    a.Params.CreationDate.getTime() === b.Params.CreationDate.getTime() &&
+    ((a.Params.ModDate === undefined && b.Params.ModDate === undefined) ||
+      a.Params.ModDate.getTime() === b.Params.ModDate.getTime())
   );
 }
