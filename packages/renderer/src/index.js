@@ -1,8 +1,10 @@
 import FontStore from '@react-pdf/font';
 import renderPDF from '@react-pdf/render';
-import PDFDocument from '@react-pdf/pdfkit';
+import PDFDocument from 'pdfkit';
 import layoutDocument from '@react-pdf/layout';
+import { upperFirst } from '@react-pdf/fns';
 
+import { omitNils } from './utils';
 import createRenderer from './renderer';
 import packageJson from '../package.json';
 
@@ -35,17 +37,58 @@ const pdf = (initialValue) => {
 
   const render = async (compress = true) => {
     const props = container.document.props || {};
-    const { pdfVersion, language, pageLayout, pageMode } = props;
+    const {
+      pdfVersion,
+      conformance,
+      language,
+      pageLayout,
+      pageMode,
+      title,
+      author,
+      subject,
+      keywords,
+      creator = 'react-pdf',
+      producer = 'react-pdf',
+      creationDate = new Date(),
+      modificationDate,
+      ownerPassword,
+      userPassword,
+      permissions,
+    } = props;
+
+    // PDF/A-1 requires PDF 1.4; PDF/A-2/3 require PDF 1.7. pdfkit defaults
+    // to 1.3, which skips writing the metadata that marks the file as PDF/A.
+    const conformancePdfVersion = conformance?.startsWith('PDF/A-1')
+      ? '1.4'
+      : '1.7';
 
     const ctx = new PDFDocument({
       compress,
-      pdfVersion,
+      subset: conformance,
+      pdfVersion:
+        pdfVersion || (conformance ? conformancePdfVersion : undefined),
       lang: language,
       displayTitle: true,
       autoFirstPage: false,
+      ownerPassword,
+      userPassword,
+      permissions,
       pageLayout,
-      pageMode,
+      info: omitNils({
+        Title: title,
+        Author: author,
+        Subject: subject,
+        Keywords: keywords,
+        Creator: creator,
+        Producer: producer,
+        CreationDate: creationDate,
+        ModificationDate: modificationDate,
+      }),
     });
+
+    if (pageMode) {
+      ctx._root.data.PageMode = upperFirst(pageMode);
+    }
 
     const layout = await layoutDocument(container.document, fontStore);
     const fileStream = renderPDF(ctx, layout);
@@ -84,11 +127,8 @@ const pdf = (initialValue) => {
 
   // TODO: rename this method to `toStream` in next major release, because it return stream not a buffer
   const toBuffer = async () => {
-    const {
-      layout: _INTERNAL__LAYOUT__DATA_,
-      fileStream,
-    } = await render();
-    callOnRender({_INTERNAL__LAYOUT__DATA_});
+    const { layout: _INTERNAL__LAYOUT__DATA_, fileStream } = await render();
+    callOnRender({ _INTERNAL__LAYOUT__DATA_ });
 
     return fileStream;
   };
