@@ -1,5 +1,5 @@
 import * as P from '@react-pdf/primitives';
-import stylesheet, { Container, Style } from '@react-pdf/stylesheet';
+import stylesheet, { Container, flatten, Style } from '@react-pdf/stylesheet';
 
 import {
   DocumentNode,
@@ -8,6 +8,12 @@ import {
   SafeDocumentNode,
   SafeNode,
 } from '../types';
+import {
+  isStyleResolved,
+  markStyleResolved,
+  parseRelativeLineHeight,
+  setRelativeLineHeight,
+} from '../utils/styleMeta';
 
 const isLink = (node: Node) => node.type === P.Link;
 
@@ -21,12 +27,24 @@ const DEFAULT_LINK_STYLES: Style = {
  *
  * @param container
  * @param node - Document node
+ * @param inheritedFontSize - Inherited font size in points
  * @returns Computed styles
  */
-const computeStyle = (container: Container, node: Node) => {
+const computeStyle = (
+  container: Container,
+  node: Node,
+  inheritedFontSize?: number,
+) => {
+  if (isStyleResolved(node.style)) {
+    return node.style;
+  }
+
   const baseStyle = isLink(node)
     ? [DEFAULT_LINK_STYLES, node.style]
     : node.style;
+
+  const flatStyle = flatten(baseStyle as any) as Style;
+  const relativeLineHeight = parseRelativeLineHeight(flatStyle?.lineHeight);
 
   const style = stylesheet(container, baseStyle);
 
@@ -35,19 +53,30 @@ const computeStyle = (container: Container, node: Node) => {
     style.position = 'absolute';
   }
 
-  return style;
+  if (relativeLineHeight !== undefined) {
+    setRelativeLineHeight(style, relativeLineHeight);
+
+    if (style.fontSize == null && inheritedFontSize != null) {
+      style.lineHeight = relativeLineHeight * inheritedFontSize;
+    }
+  }
+
+  return markStyleResolved(style);
 };
 
 /**
  * Resolves node styles
  *
  * @param container
+ * @param inheritedFontSize - Inherited font size in points
  * @returns Resolve node styles
  */
 const resolveNodeStyles =
-  (container: Container) =>
+  (container: Container, inheritedFontSize?: number) =>
   (node: Node): SafeNode => {
-    const style = computeStyle(container, node);
+    const style = computeStyle(container, node, inheritedFontSize);
+    const nextFontSize =
+      typeof style.fontSize === 'number' ? style.fontSize : inheritedFontSize;
 
     // Split fragments re-enter through page relayout; keep their mark.
     const wasSplit = (node as SafeNode).wasSplit ?? false;
@@ -56,7 +85,9 @@ const resolveNodeStyles =
       return Object.assign({}, node, { style, wasSplit }) as SafeNode;
     }
 
-    const children = node.children.map(resolveNodeStyles(container));
+    const children = node.children.map(
+      resolveNodeStyles(container, nextFontSize),
+    );
 
     return Object.assign({}, node, { style, wasSplit, children }) as SafeNode;
   };

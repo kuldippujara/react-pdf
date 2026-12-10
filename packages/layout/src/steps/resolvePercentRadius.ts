@@ -1,5 +1,6 @@
 import { evolve, matchPercent } from '@react-pdf/fns';
 import { Box, SafeNode } from '../types';
+import { copyStyleMeta } from '../utils/styleMeta';
 
 const resolveRadius = (box: Box) => (value: number | `${string}%`) => {
   if (!value) return undefined;
@@ -16,14 +17,17 @@ const resolveRadius = (box: Box) => (value: number | `${string}%`) => {
  * @returns Node
  */
 const resolvePercentRadius = (node: SafeNode): SafeNode => {
-  const style = evolve(
-    {
-      borderTopLeftRadius: resolveRadius(node.box),
-      borderTopRightRadius: resolveRadius(node.box),
-      borderBottomRightRadius: resolveRadius(node.box),
-      borderBottomLeftRadius: resolveRadius(node.box),
-    },
-    node.style || {},
+  const style = copyStyleMeta(
+    node.style,
+    evolve(
+      {
+        borderTopLeftRadius: resolveRadius(node.box),
+        borderTopRightRadius: resolveRadius(node.box),
+        borderBottomRightRadius: resolveRadius(node.box),
+        borderBottomLeftRadius: resolveRadius(node.box),
+      },
+      node.style || {},
+    ),
   );
 
   const newNode = Object.assign({}, node, { style });

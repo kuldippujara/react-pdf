@@ -3,6 +3,15 @@ import { pick, compose } from '@react-pdf/fns';
 import { SafeStyle } from '@react-pdf/stylesheet';
 
 import { SafeNode } from '../types';
+import {
+  copyStyleMeta,
+  getRelativeLineHeight,
+  isStyleResolved,
+  markStyleResolved,
+  setRelativeLineHeight,
+} from '../utils/styleMeta';
+
+const DEFAULT_FONT_SIZE = 18;
 
 type StyleKey = keyof SafeStyle;
 
@@ -62,6 +71,26 @@ const merge = (inheritedStyles: SafeStyle, style: SafeStyle): SafeStyle => {
     );
   });
 
+  const ownRelativeLineHeight = getRelativeLineHeight(style);
+  const effectiveRelativeLineHeight =
+    'lineHeight' in style
+      ? ownRelativeLineHeight
+      : getRelativeLineHeight(inheritedStyles);
+
+  if (effectiveRelativeLineHeight !== undefined) {
+    const fontSize =
+      typeof mergedStyles.fontSize === 'number'
+        ? mergedStyles.fontSize
+        : DEFAULT_FONT_SIZE;
+
+    mergedStyles.lineHeight = effectiveRelativeLineHeight * fontSize;
+    setRelativeLineHeight(mergedStyles, effectiveRelativeLineHeight);
+  }
+
+  if (isStyleResolved(style) || isStyleResolved(inheritedStyles)) {
+    markStyleResolved(mergedStyles);
+  }
+
   return mergedStyles;
 };
 
@@ -95,7 +124,10 @@ const resolveInheritance = (node: SafeNode) => {
     ? TEXT_INHERITABLE_PROPERTIES
     : BASE_INHERITABLE_PROPERTIES;
 
-  const inheritStyles = pick(inheritableProperties, node.style || {});
+  const inheritStyles = copyStyleMeta(
+    node.style,
+    pick(inheritableProperties, node.style || {}),
+  );
 
   const resolveChild = compose(resolveInheritance, mergeStyles(inheritStyles));
 

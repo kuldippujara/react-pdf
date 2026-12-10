@@ -85,15 +85,31 @@ const fetchLocalFile = (src: LocalImageSrc): Promise<Buffer> =>
     }
   });
 
+const sanitizeHeaders = (headers?: Record<string, string>) => {
+  if (!BROWSER || !headers) return headers;
+
+  const entries = Object.entries(headers).filter(
+    ([key]) => key.toLowerCase() !== 'access-control-allow-origin',
+  );
+
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
+
 const fetchRemoteFile = async (src: RemoteImageSrc) => {
   const { method = 'GET', headers, body, credentials } = src;
 
   const response = await fetch(src.uri, {
     method,
-    headers,
+    headers: sanitizeHeaders(headers),
     body,
     credentials,
   });
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch image from ${src.uri}: ${response.status} ${response.statusText}`,
+    );
+  }
 
   const buffer = await response.arrayBuffer();
 
@@ -237,11 +253,22 @@ const resolveImage = (src: ImageSrc, { cache = true } = {}) => {
     image = resolveImageFromUrl(src);
   }
 
+  const result = image.then(
+    (resolved) => {
+      if (!resolved && cacheKey) IMAGE_CACHE.delete(cacheKey);
+      return resolved;
+    },
+    (error) => {
+      if (cacheKey) IMAGE_CACHE.delete(cacheKey);
+      throw error;
+    },
+  );
+
   if (cache && cacheKey) {
-    IMAGE_CACHE.set(cacheKey, image);
+    IMAGE_CACHE.set(cacheKey, result);
   }
 
-  return image;
+  return result;
 };
 
 export default resolveImage;
